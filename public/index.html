@@ -332,6 +332,31 @@
   .dialog .share-row button.copied { background: #22c55e; }
   .share-note { font-size: 12px; color: var(--muted); line-height: 1.6; }
 
+  .setup-hint {
+    flex: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 14px;
+    background: #eff6ff;
+    border-bottom: 1px solid #dbeafe;
+    color: #1e40af;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .setup-hint b { font-weight: 600; }
+  .setup-hint button {
+    flex: none;
+    margin-left: auto;
+    border: 0; background: transparent;
+    color: inherit;
+    font-size: 18px; line-height: 1;
+    padding: 0 4px;
+    cursor: pointer;
+  }
+  @media (prefers-color-scheme: dark) {
+    .setup-hint { background: #0f1b2d; border-bottom-color: #1e3a5f; color: #93c5fd; }
+  }
+  body.work .setup-hint { display: none; }
+
   /* 仅工作模式使用的元素 */
   .term-prompt { display: none; }
   .img-label { display: none; }
@@ -1160,6 +1185,11 @@
     </div>
   </header>
 
+  <div id="setupHint" class="setup-hint hidden">
+    <span>管理员：当前未设置访问密码。关闭服务后双击 <b>start-password.bat</b> 可设置；同事的访问地址点顶部 🔗 复制。</span>
+    <button id="setupHintClose" type="button" aria-label="关闭">×</button>
+  </div>
+
   <main id="messages"></main>
 
   <button id="jump" class="jump hidden" type="button">有新消息 ↓</button>
@@ -1354,6 +1384,8 @@
   const shareList = $('shareList');
   const shareNote = $('shareNote');
   const shareErr = $('shareErr');
+  const setupHint = $('setupHint');
+  const setupHintClose = $('setupHintClose');
   const brandLogo = $('brandLogo');
   const brandName = $('brandName');
   const workBtn = $('workBtn');
@@ -2191,10 +2223,12 @@
   }
 
   async function boot() {
+    let authRequired = false;
     try {
       const res = await fetch('/auth', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
+        authRequired = !!data.required;
         if (data.required && !data.authenticated) {
           showAuthGate();
           return;
@@ -2202,6 +2236,16 @@
       }
     } catch {}
     startApp();
+    maybeShowSetupHint(authRequired);
+  }
+
+  function maybeShowSetupHint(authRequired) {
+    if (authRequired) return;
+    if (!/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) return;
+    try {
+      if (localStorage.getItem('smalltalk.setupHintDismissed') === '1') return;
+    } catch {}
+    setupHint.classList.remove('hidden');
   }
 
   /* ---------------- 邀请地址 ---------------- */
@@ -2292,7 +2336,11 @@
 
     for (const url of urls) addShareRow(url);
     const notes = [];
-    if (data.authRequired) notes.push('进入需要访问密码，请把密码单独发给对方。');
+    if (data.authRequired) {
+      notes.push('进入需要访问密码，请把密码单独发给对方。');
+    } else {
+      notes.push('当前未设置访问密码；管理员可关闭服务后双击 start-password.bat 设置。');
+    }
     notes.push('同一 Wi-Fi 下打开；首次启动如弹防火墙提示，请允许访问。');
     shareNote.textContent = notes.join(' ');
   }
@@ -2378,6 +2426,10 @@
   shareClose.addEventListener('click', closeShareDialog);
   shareOverlay.addEventListener('click', (e) => {
     if (e.target === shareOverlay) closeShareDialog();
+  });
+  setupHintClose.addEventListener('click', () => {
+    setupHint.classList.add('hidden');
+    try { localStorage.setItem('smalltalk.setupHintDismissed', '1'); } catch {}
   });
 
   document.addEventListener('keydown', (e) => {
