@@ -373,12 +373,40 @@ function handleEvents(req, res, url) {
   res.on('error', cleanup);
 }
 
+function quoteOf(target) {
+  let text = '';
+  if (target.type === 'text') text = target.text || '';
+  else if (target.type === 'image') text = '[图片] ' + (target.fileName || '');
+  else text = '[文件] ' + (target.fileName || '');
+  return {
+    id: target.id,
+    name: cleanUserName(target.name),
+    text: [...String(text)].slice(0, 200).join(''),
+  };
+}
+
 async function handleSend(req, res) {
   const data = await readJson(req, 64 * 1024);
   const name = cleanUserName(data.user);
   const cid = String(data.cid || '').slice(0, 64);
   const text = String(data.text || '').trim();
   if (!text) return json(res, 400, { error: '消息不能为空' });
+
+  let replyTo = null;
+  const rawReply = data.replyTo;
+  if (rawReply && typeof rawReply === 'object' && rawReply.id) {
+    const replyId = String(rawReply.id).slice(0, 64);
+    const target = db.messages.find((m) => m.id === replyId);
+    if (target) {
+      replyTo = quoteOf(target);
+    } else if (rawReply.text) {
+      replyTo = {
+        id: replyId,
+        name: cleanUserName(rawReply.name),
+        text: [...String(rawReply.text)].slice(0, 200).join(''),
+      };
+    }
+  }
 
   const msg = {
     id: crypto.randomUUID(),
@@ -387,6 +415,7 @@ async function handleSend(req, res) {
     cid,
     text: [...text].slice(0, MAX_TEXT).join(''),
     ts: Date.now(),
+    ...(replyTo ? { replyTo } : {}),
   };
   addMessage(msg);
   json(res, 200, { ok: true, id: msg.id });
