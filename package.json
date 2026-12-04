@@ -1,0 +1,14 @@
+{
+  "name": "smalltalk-lan-chat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency LAN chat with images, files, access password and privacy cover modes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "start:temp": "node server.js --no-save"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
