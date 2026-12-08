@@ -1741,6 +1741,7 @@
   } catch {}
   let popupTimer = 0;
   let popupMessageId = '';
+  let lastUnreadMessage = null;
   /* ---------------- 小工具 ---------------- */
 
   function formatTime(ts) {
@@ -1929,7 +1930,7 @@
     msgPopupText.textContent = quoteSnippet(m).slice(0, 160) || '新消息';
     msgPopup.classList.remove('hidden');
     clearTimeout(popupTimer);
-    popupTimer = setTimeout(hideMessagePopup, 4000);
+    popupTimer = setTimeout(hideMessagePopup, 8000);
   }
 
   function hideMessagePopup() {
@@ -2436,6 +2437,7 @@
         if (notifyMode === 'popup' && !document.hidden) showMessagePopup(m);
         if (away) {
           unread++;
+          lastUnreadMessage = m;
           updateTitle();
           updateIcons();
         }
@@ -2680,6 +2682,7 @@
     hideMentionMenu();
     closeNotifyMenu();
     hideMessagePopup();
+    lastUnreadMessage = null;
     updateIcons();
     setTimeout(() => authInput.focus(), 50);
   }
@@ -3049,20 +3052,27 @@
 
   updateNotifyButton();
 
+  function showPendingNotification() {
+    if (notifyMode === 'popup' && lastUnreadMessage && msgPopup.classList.contains('hidden')) {
+      showMessagePopup(lastUnreadMessage);
+    }
+    lastUnreadMessage = null;
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       bossCovered = false;
       unread = 0;
       updateTitle();
       updateIcons();
-      hideMessagePopup();
+      showPendingNotification();
       if (stick) scrollToBottom();
     }
   });
 
   window.addEventListener('focus', () => {
     bossCovered = false;
-    hideMessagePopup();
+    if (!document.hidden) showPendingNotification();
     if (unread) {
       unread = 0;
       updateTitle();
