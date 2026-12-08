@@ -1290,6 +1290,96 @@
   }
   body.work .reply-bar-text b { color: #3fb950; }
   body.work .mention { color: #79c0ff; font-weight: 400; }
+
+  .notify-menu {
+    position: fixed;
+    z-index: 260;
+    width: 210px;
+    padding: 5px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
+  }
+  .notify-menu button {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%;
+    padding: 8px 9px;
+    border: 0; border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .notify-menu button:hover { background: var(--hover); }
+  .notify-menu button.selected { background: var(--hover); }
+  .notify-menu button i {
+    margin-left: auto;
+    color: var(--accent);
+    font-style: normal;
+    visibility: hidden;
+  }
+  .notify-menu button.selected i { visibility: visible; }
+  .notify-note {
+    margin-top: 4px;
+    padding: 6px 9px 4px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .notify-note:empty { display: none; }
+  body.work .notify-menu { display: none; }
+
+  .msg-popup {
+    position: fixed;
+    right: 16px;
+    bottom: 92px;
+    z-index: 90;
+    width: min(320px, calc(100vw - 32px));
+    padding: 10px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
+    cursor: pointer;
+  }
+  .msg-popup-top { display: flex; align-items: center; gap: 8px; }
+  .msg-popup-top b {
+    flex: 1;
+    min-width: 0;
+    color: var(--accent);
+    font-size: 13px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .msg-popup-top button {
+    flex: none;
+    border: 0; background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 2px;
+  }
+  .msg-popup-text {
+    margin-top: 4px;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  body.work .msg-popup { display: none; }
+  @media (max-width: 600px) {
+    .msg-popup { right: 10px; bottom: 86px; width: calc(100vw - 20px); }
+  }
 </style>
 </head>
 <body>
@@ -1309,6 +1399,21 @@
       <span id="conn" class="conn" title="连接中…"></span>
     </div>
   </header>
+
+  <div id="notifyMenu" class="notify-menu hidden">
+    <button type="button" data-mode="popup">🔔 <span>弹窗提示</span><i>✓</i></button>
+    <button type="button" data-mode="dot">🔴 <span>小红点</span><i>✓</i></button>
+    <button type="button" data-mode="silent">🔕 <span>静默</span><i>✓</i></button>
+    <div id="notifyNote" class="notify-note"></div>
+  </div>
+
+  <div id="msgPopup" class="msg-popup hidden">
+    <div class="msg-popup-top">
+      <b id="msgPopupName"></b>
+      <button id="msgPopupClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div id="msgPopupText" class="msg-popup-text"></div>
+  </div>
 
   <div id="setupHint" class="setup-hint hidden">
     <span>管理员：当前未设置访问密码。关闭服务后双击 <b>start-password.bat</b> 可设置；同事的访问地址点顶部 🔗 复制。</span>
@@ -1527,6 +1632,12 @@
   const brandName = $('brandName');
   const workBtn = $('workBtn');
   const notifyBtn = $('notifyBtn');
+  const notifyMenu = $('notifyMenu');
+  const notifyNote = $('notifyNote');
+  const msgPopup = $('msgPopup');
+  const msgPopupName = $('msgPopupName');
+  const msgPopupText = $('msgPopupText');
+  const msgPopupClose = $('msgPopupClose');
   const dialogTitle = $('dialogTitle');
   const dialogDesc = $('dialogDesc');
   const favicon = $('favicon');
@@ -1539,7 +1650,7 @@
   const MAX_FILE = 1024 * 1024 * 1024;
   const NAME_KEY = 'smalltalk.name';
   const WORK_KEY = 'smalltalk.workmode';
-  const NOTIFY_KEY = 'smalltalk.notify';
+  const NOTIFY_MODE_KEY = 'smalltalk.notifyMode';
   const ICON_WORK = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23eef0f3'/%3E%3Cpath d='M20 10h16l8 8v34a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2z' fill='%23fff' stroke='%23c9cdd4' stroke-width='2'/%3E%3Cpath d='M36 10v8h8' fill='%23eef0f3' stroke='%23c9cdd4' stroke-width='2'/%3E%3C/svg%3E";
   const ICON_WORK_ALERT = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23eef0f3'/%3E%3Cpath d='M20 10h16l8 8v34a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2z' fill='%23fff' stroke='%23c9cdd4' stroke-width='2'/%3E%3Cpath d='M36 10v8h8' fill='%23eef0f3' stroke='%23c9cdd4' stroke-width='2'/%3E%3Ccircle cx='50' cy='14' r='10' fill='%23f54a45' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E";
   // 老板键打开的页面，可改成任意网址
@@ -1599,11 +1710,15 @@
   let coverBuilt = false;
   let selectedCoverCell = null;
   let bossCovered = false;
-  let notifyEnabled = false;
+  let notifyMode = 'popup';
   try {
-    notifyEnabled = localStorage.getItem(NOTIFY_KEY) === '1';
+    const savedNotifyMode = localStorage.getItem(NOTIFY_MODE_KEY);
+    if (savedNotifyMode === 'popup' || savedNotifyMode === 'dot' || savedNotifyMode === 'silent') {
+      notifyMode = savedNotifyMode;
+    }
   } catch {}
-
+  let popupTimer = 0;
+  let popupMessageId = '';
   /* ---------------- 小工具 ---------------- */
 
   function formatTime(ts) {
@@ -1695,7 +1810,7 @@
   }
 
   function updateIcons() {
-    const normalIcon = unread > 0 && notifyEnabled && !bossCovered ? ICON_WORK_ALERT : ICON_WORK;
+    const normalIcon = unread > 0 && notifyMode !== 'silent' && !bossCovered ? ICON_WORK_ALERT : ICON_WORK;
     favicon.href = coverOpen ? ICON_DOC : workMode ? ICON_TERM : normalIcon;
     themeColor.setAttribute('content', coverOpen ? '#07c160' : workMode ? '#05080c' : '#2563eb');
   }
@@ -1722,26 +1837,79 @@
     if (save !== false) {
       try { localStorage.setItem(WORK_KEY, workMode ? '1' : '0'); } catch {}
     }
-    if (workMode) hideMentionMenu();
+    if (workMode) {
+      hideMentionMenu();
+      closeNotifyMenu();
+      hideMessagePopup();
+    }
     updateIcons();
     updateTitle();
   }
 
-  function updateNotifyButton() {
-    notifyBtn.classList.toggle('off', !notifyEnabled);
-    notifyBtn.textContent = notifyEnabled ? '🔔' : '🔕';
-    notifyBtn.title = notifyEnabled
-      ? '消息提示已开启（标签页红点），点击关闭'
-      : '消息提示已关闭（点击开启）';
+  const NOTIFY_LABELS = { popup: '弹窗提示', dot: '小红点', silent: '静默' };
+  const NOTIFY_ICONS = { popup: '🔔', dot: '🔴', silent: '🔕' };
+
+  function updateNotifyNote() {
+    let note = '';
+    if (notifyMode === 'popup') {
+      note = '新消息会在页面内弹出提示；页面在后台时显示小红点。';
+    } else if (notifyMode === 'dot') {
+      note = '只在页面后台/失焦时，标签页图标显示红点。';
+    } else {
+      note = '不显示任何提醒。';
+    }
+    notifyNote.textContent = note;
   }
 
-  function setNotifyEnabled(on) {
-    notifyEnabled = !!on;
-    try {
-      localStorage.setItem(NOTIFY_KEY, notifyEnabled ? '1' : '0');
-    } catch {}
+  function updateNotifyButton() {
+    notifyBtn.classList.toggle('off', notifyMode === 'silent');
+    notifyBtn.textContent = NOTIFY_ICONS[notifyMode] || '🔔';
+    notifyBtn.title = '消息提示：' + (NOTIFY_LABELS[notifyMode] || '弹窗提示') + '（点击选择）';
+    for (const btn of notifyMenu.querySelectorAll('button[data-mode]')) {
+      btn.classList.toggle('selected', btn.dataset.mode === notifyMode);
+    }
+    updateNotifyNote();
+  }
+
+  function setNotifyMode(mode) {
+    if (!NOTIFY_LABELS[mode]) return;
+    notifyMode = mode;
+    try { localStorage.setItem(NOTIFY_MODE_KEY, mode); } catch {}
     updateNotifyButton();
     updateIcons();
+  }
+
+  function openNotifyMenu() {
+    updateNotifyButton();
+    notifyMenu.classList.remove('hidden');
+    const rect = notifyBtn.getBoundingClientRect();
+    const width = notifyMenu.offsetWidth;
+    notifyMenu.style.top = Math.round(rect.bottom + 6) + 'px';
+    notifyMenu.style.left = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - width - 8)) + 'px';
+  }
+
+  function closeNotifyMenu() {
+    notifyMenu.classList.add('hidden');
+  }
+
+  function canPopup() {
+    return notifyMode === 'popup' && !workMode && !coverOpen && !bossCovered;
+  }
+
+  function showMessagePopup(m) {
+    if (!canPopup() || document.hidden) return;
+    popupMessageId = m.id;
+    msgPopupName.textContent = m.name || '匿名';
+    msgPopupText.textContent = quoteSnippet(m).slice(0, 160) || '新消息';
+    msgPopup.classList.remove('hidden');
+    clearTimeout(popupTimer);
+    popupTimer = setTimeout(hideMessagePopup, 4000);
+  }
+
+  function hideMessagePopup() {
+    clearTimeout(popupTimer);
+    msgPopup.classList.add('hidden');
+    popupMessageId = '';
   }
 
   /* ---------------- 老板键：报表封面 ---------------- */
@@ -2237,10 +2405,14 @@
       } else {
         showJump();
       }
-      if (!me && (document.hidden || !document.hasFocus())) {
-        unread++;
-        updateTitle();
-        updateIcons();
+      if (!me) {
+        const away = document.hidden || !document.hasFocus();
+        if (notifyMode === 'popup' && !document.hidden) showMessagePopup(m);
+        if (away) {
+          unread++;
+          updateTitle();
+          updateIcons();
+        }
       }
     }
   }
@@ -2480,6 +2652,8 @@
     renderPresence([]);
     clearReply();
     hideMentionMenu();
+    closeNotifyMenu();
+    hideMessagePopup();
     updateIcons();
     setTimeout(() => authInput.focus(), 50);
   }
@@ -2731,6 +2905,12 @@
     hideMentionMenu();
   });
 
+  document.addEventListener('click', (e) => {
+    if (notifyMenu.classList.contains('hidden')) return;
+    if (notifyMenu.contains(e.target) || e.target === notifyBtn) return;
+    closeNotifyMenu();
+  });
+
   attachBtn.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
     if (fileInput.files && fileInput.files.length) enqueueFiles(fileInput.files);
@@ -2783,6 +2963,8 @@
     }
     if (e.key === 'Escape') {
       hideMentionMenu();
+      closeNotifyMenu();
+      hideMessagePopup();
       closeLightbox();
       closeShareDialog();
       if (name && !overlay.classList.contains('hidden')) overlay.classList.add('hidden');
@@ -2816,9 +2998,27 @@
   renameBtn.addEventListener('click', showNameDialog);
   workBtn.addEventListener('click', () => applyWorkMode(!workMode));
   notifyBtn.addEventListener('click', () => {
-    const on = !notifyEnabled;
-    setNotifyEnabled(on);
-    toast(on ? '消息提示已开启：标签页红点提醒' : '消息提示已关闭');
+    if (notifyMenu.classList.contains('hidden')) openNotifyMenu();
+    else closeNotifyMenu();
+  });
+  notifyMenu.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    const mode = btn.dataset.mode;
+    setNotifyMode(mode);
+    closeNotifyMenu();
+    if (mode === 'popup') toast('消息提示：页面内弹窗');
+    else if (mode === 'dot') toast('消息提示：仅小红点');
+    else toast('消息提示：静默');
+  });
+
+  msgPopup.addEventListener('click', () => {
+    if (popupMessageId) scrollToMessage(popupMessageId);
+    hideMessagePopup();
+  });
+  msgPopupClose.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideMessagePopup();
   });
 
   updateNotifyButton();
@@ -2829,12 +3029,14 @@
       unread = 0;
       updateTitle();
       updateIcons();
+      hideMessagePopup();
       if (stick) scrollToBottom();
     }
   });
 
   window.addEventListener('focus', () => {
     bossCovered = false;
+    hideMessagePopup();
     if (unread) {
       unread = 0;
       updateTitle();
