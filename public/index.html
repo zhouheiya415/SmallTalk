@@ -1345,62 +1345,6 @@
   body.work .notify-menu button:hover,
   body.work .notify-menu button.selected { background: #161b22; }
   body.work .notify-note { color: #6e7681; border-top-color: #30363d; }
-
-  .msg-popup {
-    position: fixed;
-    right: 16px;
-    bottom: 92px;
-    z-index: 90;
-    width: min(320px, calc(100vw - 32px));
-    padding: 10px 12px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
-    cursor: pointer;
-  }
-  .msg-popup-top { display: flex; align-items: center; gap: 8px; }
-  .msg-popup-top b {
-    flex: 1;
-    min-width: 0;
-    color: var(--accent);
-    font-size: 13px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .msg-popup-top button {
-    flex: none;
-    border: 0; background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 16px;
-    line-height: 1;
-    padding: 0 2px;
-  }
-  .msg-popup-text {
-    margin-top: 4px;
-    color: var(--text);
-    font-size: 13px;
-    line-height: 1.5;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-  }
-  body.work .msg-popup {
-    background: #0d1117;
-    border-color: #30363d;
-    border-radius: 4px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, .55);
-    font-family: Consolas, "Cascadia Mono", monospace;
-  }
-  body.work .msg-popup-top b { color: #3fb950; font-weight: 400; }
-  body.work .msg-popup-text { color: #c9d1d9; }
-  @media (max-width: 600px) {
-    .msg-popup { right: 10px; bottom: 86px; width: calc(100vw - 20px); }
-  }
 </style>
 </head>
 <body>
@@ -1422,18 +1366,9 @@
   </header>
 
   <div id="notifyMenu" class="notify-menu hidden">
-    <button type="button" data-mode="popup">🔔 <span>弹窗提示</span><i>✓</i></button>
     <button type="button" data-mode="dot">🔴 <span>小红点</span><i>✓</i></button>
     <button type="button" data-mode="silent">🔕 <span>静默</span><i>✓</i></button>
     <div id="notifyNote" class="notify-note"></div>
-  </div>
-
-  <div id="msgPopup" class="msg-popup hidden">
-    <div class="msg-popup-top">
-      <b id="msgPopupName"></b>
-      <button id="msgPopupClose" type="button" aria-label="关闭">×</button>
-    </div>
-    <div id="msgPopupText" class="msg-popup-text"></div>
   </div>
 
   <div id="setupHint" class="setup-hint hidden">
@@ -1655,10 +1590,6 @@
   const notifyBtn = $('notifyBtn');
   const notifyMenu = $('notifyMenu');
   const notifyNote = $('notifyNote');
-  const msgPopup = $('msgPopup');
-  const msgPopupName = $('msgPopupName');
-  const msgPopupText = $('msgPopupText');
-  const msgPopupClose = $('msgPopupClose');
   const dialogTitle = $('dialogTitle');
   const dialogDesc = $('dialogDesc');
   const favicon = $('favicon');
@@ -1732,16 +1663,13 @@
   let coverBuilt = false;
   let selectedCoverCell = null;
   let bossCovered = false;
-  let notifyMode = 'popup';
+  let notifyMode = 'dot';
   try {
     const savedNotifyMode = localStorage.getItem(NOTIFY_MODE_KEY);
-    if (savedNotifyMode === 'popup' || savedNotifyMode === 'dot' || savedNotifyMode === 'silent') {
+    if (savedNotifyMode === 'dot' || savedNotifyMode === 'silent') {
       notifyMode = savedNotifyMode;
     }
   } catch {}
-  let popupTimer = 0;
-  let popupMessageId = '';
-  let lastUnreadMessage = null;
   /* ---------------- 小工具 ---------------- */
 
   function formatTime(ts) {
@@ -1867,31 +1795,24 @@
     if (workMode) {
       hideMentionMenu();
       closeNotifyMenu();
-      hideMessagePopup();
     }
     updateIcons();
     updateTitle();
   }
 
-  const NOTIFY_LABELS = { popup: '弹窗提示', dot: '小红点', silent: '静默' };
-  const NOTIFY_ICONS = { popup: '🔔', dot: '🔴', silent: '🔕' };
+  const NOTIFY_LABELS = { dot: '小红点', silent: '静默' };
+  const NOTIFY_ICONS = { dot: '🔔', silent: '🔕' };
 
   function updateNotifyNote() {
-    let note = '';
-    if (notifyMode === 'popup') {
-      note = '新消息会在页面内弹出提示；页面在后台时显示小红点。';
-    } else if (notifyMode === 'dot') {
-      note = '只在页面后台/失焦时，标签页图标显示红点。';
-    } else {
-      note = '不显示任何提醒。';
-    }
-    notifyNote.textContent = note;
+    notifyNote.textContent = notifyMode === 'silent'
+      ? '不显示任何提醒。'
+      : '只在页面后台/失焦时，标签页图标显示红点。';
   }
 
   function updateNotifyButton() {
     notifyBtn.classList.toggle('off', notifyMode === 'silent');
     notifyBtn.textContent = NOTIFY_ICONS[notifyMode] || '🔔';
-    notifyBtn.title = '消息提示：' + (NOTIFY_LABELS[notifyMode] || '弹窗提示') + '（点击选择）';
+    notifyBtn.title = '消息提示：' + (NOTIFY_LABELS[notifyMode] || '小红点') + '（点击选择）';
     for (const btn of notifyMenu.querySelectorAll('button[data-mode]')) {
       btn.classList.toggle('selected', btn.dataset.mode === notifyMode);
     }
@@ -1917,26 +1838,6 @@
 
   function closeNotifyMenu() {
     notifyMenu.classList.add('hidden');
-  }
-
-  function canPopup() {
-    return notifyMode === 'popup' && !coverOpen && !bossCovered;
-  }
-
-  function showMessagePopup(m) {
-    if (!canPopup() || document.hidden) return;
-    popupMessageId = m.id;
-    msgPopupName.textContent = m.name || '匿名';
-    msgPopupText.textContent = quoteSnippet(m).slice(0, 160) || '新消息';
-    msgPopup.classList.remove('hidden');
-    clearTimeout(popupTimer);
-    popupTimer = setTimeout(hideMessagePopup, 8000);
-  }
-
-  function hideMessagePopup() {
-    clearTimeout(popupTimer);
-    msgPopup.classList.add('hidden');
-    popupMessageId = '';
   }
 
   /* ---------------- 老板键：报表封面 ---------------- */
@@ -2434,10 +2335,8 @@
       }
       if (!me) {
         const away = document.hidden || !document.hasFocus();
-        if (notifyMode === 'popup' && !document.hidden) showMessagePopup(m);
         if (away) {
           unread++;
-          lastUnreadMessage = m;
           updateTitle();
           updateIcons();
         }
@@ -2681,8 +2580,6 @@
     clearReply();
     hideMentionMenu();
     closeNotifyMenu();
-    hideMessagePopup();
-    lastUnreadMessage = null;
     updateIcons();
     setTimeout(() => authInput.focus(), 50);
   }
@@ -2993,7 +2890,6 @@
     if (e.key === 'Escape') {
       hideMentionMenu();
       closeNotifyMenu();
-      hideMessagePopup();
       closeLightbox();
       closeShareDialog();
       if (name && !overlay.classList.contains('hidden')) overlay.classList.add('hidden');
@@ -3036,28 +2932,11 @@
     const mode = btn.dataset.mode;
     setNotifyMode(mode);
     closeNotifyMenu();
-    if (mode === 'popup') toast('消息提示：页面内弹窗');
-    else if (mode === 'dot') toast('消息提示：仅小红点');
+    if (mode === 'dot') toast('消息提示：仅小红点');
     else toast('消息提示：静默');
   });
 
-  msgPopup.addEventListener('click', () => {
-    if (popupMessageId) scrollToMessage(popupMessageId);
-    hideMessagePopup();
-  });
-  msgPopupClose.addEventListener('click', (e) => {
-    e.stopPropagation();
-    hideMessagePopup();
-  });
-
   updateNotifyButton();
-
-  function showPendingNotification() {
-    if (notifyMode === 'popup' && lastUnreadMessage && msgPopup.classList.contains('hidden')) {
-      showMessagePopup(lastUnreadMessage);
-    }
-    lastUnreadMessage = null;
-  }
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
@@ -3065,14 +2944,12 @@
       unread = 0;
       updateTitle();
       updateIcons();
-      showPendingNotification();
       if (stick) scrollToBottom();
     }
   });
 
   window.addEventListener('focus', () => {
     bossCovered = false;
-    if (!document.hidden) showPendingNotification();
     if (unread) {
       unread = 0;
       updateTitle();
