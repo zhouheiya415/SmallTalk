@@ -61,12 +61,24 @@
 - 开启访问密码时，密码不会显示在页面里，请单独告诉对方
 - 同一 Wi-Fi 下打开；如首次启动有防火墙提示，请允许访问
 
+## 开机自启（Windows）
+
+项目自带 `start-hidden.vbs`：在后台启动 `node server.js`，不显示窗口，也不自动打开浏览器；密码照常从 `password.local` 读取。
+
+1. 按 `Win + R`，输入 `shell:startup` 回车，打开“启动”文件夹
+2. 把项目里的 `start-hidden.vbs` 的**快捷方式**放进这个文件夹（不要只复制文件本身，脚本需要按自己所在目录找到项目）
+3. 下次登录 Windows 后，服务会自动在后台启动
+
+关闭自启：删除“启动”文件夹里对应的快捷方式即可。
+
+如果 Node.js 不在系统 PATH 里，需要把 `start-hidden.vbs` 里的 `node` 改成完整的 `node.exe` 路径。
+
 ## 访问密码
 
 默认不设置密码。任选一种方式开启：
 
 1. 双击 `start-password.bat`，输入密码并选择普通/临时模式。
-2. 在程序目录新建 `password.local`，第一行写密码。之后 `start.bat` / `start-temp.bat` / `start.sh` 会自动读取。该文件已被 `.gitignore` 忽略，不要提交。
+2. 在程序目录新建 `password.local`，第一行写密码。服务端启动时会直接读取它，`start.bat` / `start-temp.bat` / `start.sh` / 后台自启也都适用。该文件已被 `.gitignore` 忽略，不要提交。
 3. 环境变量或命令行：
 
    ```bash

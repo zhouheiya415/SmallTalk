@@ -39,7 +39,17 @@ const MEMORY_ONLY =
   ARGS.includes('--no-save') ||
   ARGS.includes('--memory') ||
   /^(1|true|yes)$/i.test(process.env.NO_SAVE || '');
-const AUTH_PASSWORD = process.env.CHAT_PASSWORD || passwordArg || '';
+let AUTH_PASSWORD = process.env.CHAT_PASSWORD || passwordArg || '';
+if (!AUTH_PASSWORD) {
+  try {
+    const line = fs
+      .readFileSync(path.join(__dirname, 'password.local'), 'utf8')
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)[0]
+      .trim();
+    if (line) AUTH_PASSWORD = line;
+  } catch {}
+}
 const AUTH_ENABLED = AUTH_PASSWORD.length > 0;
 const SESSION_COOKIE = 'newtab_auth';
 const SESSION_TTL = 12 * 60 * 60 * 1000;
