@@ -232,16 +232,21 @@
     font-size: 13px; max-width: 80vw; text-align: center;
   }
 
-  /* 有新消息 */
+  /* 跳到最新消息 */
   .jump {
     position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom));
     transform: translateX(-50%); z-index: 50;
-    border: 0; border-radius: 999px;
-    background: var(--accent); color: #fff;
-    font-size: 13px; padding: 7px 14px;
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--panel);
+    color: var(--muted);
     cursor: pointer;
-    box-shadow: 0 6px 18px rgba(37, 99, 235, .35);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
   }
+  .jump:hover { color: var(--text); border-color: var(--muted); }
 
   /* 昵称弹窗 */
   .overlay {
@@ -559,7 +564,7 @@
   body.work .upload { color: #6e7681; }
   body.work .upload-bar { background: #1b2530; }
   body.work #uploadFill { background: #3fb950; }
-  body.work .jump { background: #1f6feb; }
+  body.work .jump { background: #161b22; border-color: #30363d; color: #8b949e; }
   body.work .toast {
     background: rgba(13, 17, 23, .96);
     border: 1px solid #30363d;
@@ -1378,7 +1383,12 @@
 
   <main id="messages"></main>
 
-  <button id="jump" class="jump hidden" type="button">有新消息 ↓</button>
+  <button id="jump" class="jump hidden" type="button" title="跳到最新消息" aria-label="跳到最新消息">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 4v16"/>
+      <path d="m5 13 7 7 7-7"/>
+    </svg>
+  </button>
 
   <footer>
     <div id="replyBar" class="reply-bar hidden">
@@ -1607,8 +1617,6 @@
   const ICON_WORK_ALERT = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23eef0f3'/%3E%3Cpath d='M20 10h16l8 8v34a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2z' fill='%23fff' stroke='%23c9cdd4' stroke-width='2'/%3E%3Cpath d='M36 10v8h8' fill='%23eef0f3' stroke='%23c9cdd4' stroke-width='2'/%3E%3Ccircle cx='50' cy='14' r='10' fill='%23f54a45' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E";
   // 老板键打开的页面，可改成任意网址
   const BING_COVER_URL = 'https://cn.bing.com/search?q=%E5%B7%A5%E4%BD%9C%E6%B1%87%E6%8A%A5%E6%A8%A1%E6%9D%BF';
-  const ICON_TERM = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230d1117'/%3E%3Crect x='1' y='1' width='62' height='62' rx='9' fill='none' stroke='%2330363d' stroke-width='2'/%3E%3Ctext x='10' y='42' font-family='Consolas,monospace' font-size='26' font-weight='bold' fill='%233fb950'%3E%26gt;_%3C/text%3E%3C/svg%3E";
-  const ICON_TERM_ALERT = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230d1117'/%3E%3Crect x='1' y='1' width='62' height='62' rx='9' fill='none' stroke='%2330363d' stroke-width='2'/%3E%3Ctext x='10' y='42' font-family='Consolas,monospace' font-size='26' font-weight='bold' fill='%233fb950'%3E%26gt;_%3C/text%3E%3Ccircle cx='52' cy='12' r='9' fill='%23f54a45' stroke='%230d1117' stroke-width='3'/%3E%3C/svg%3E";
   const ICON_DOC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2307c160'/%3E%3Cpath d='M21 12h14l8 8v30a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z' fill='%23fff'/%3E%3Cpath d='M35 12v8h8' fill='%23bdf3d4'/%3E%3Crect x='24' y='31' width='15' height='3' rx='1.5' fill='%2307c160'/%3E%3Crect x='24' y='38' width='10' height='3' rx='1.5' fill='%2307c160'/%3E%3C/svg%3E";
 
   function uuid() {
@@ -1747,9 +1755,10 @@
     return workMode ? '暂无日志输出。' : '还没有消息，说点什么吧 🙂';
   }
 
-  function showJump() {
-    jumpEl.textContent = workMode ? '有新的日志输出 ↓' : '有新消息 ↓';
-    jumpEl.classList.remove('hidden');
+  function refreshJump() {
+    const atBottom = isNearBottom();
+    stick = atBottom;
+    jumpEl.classList.toggle('hidden', atBottom);
   }
 
   function updateTitle() {
@@ -1764,13 +1773,12 @@
     const alert = unread > 0 && notifyMode !== 'silent' && !bossCovered;
     favicon.href = coverOpen
       ? ICON_DOC
-      : workMode
-        ? (alert ? ICON_TERM_ALERT : ICON_TERM)
-        : (alert ? ICON_WORK_ALERT : ICON_WORK);
+      : (alert ? ICON_WORK_ALERT : ICON_WORK);
     themeColor.setAttribute('content', coverOpen ? '#07c160' : workMode ? '#05080c' : '#2563eb');
   }
 
   function applyWorkMode(on, save) {
+    const wasStick = stick || isNearBottom();
     workMode = !!on;
     document.body.classList.toggle('work', workMode);
     brandLogo.textContent = workMode ? '>_' : '📄';
@@ -1798,6 +1806,12 @@
     }
     updateIcons();
     updateTitle();
+    if (wasStick) scrollToBottom();
+    refreshJump();
+    requestAnimationFrame(() => {
+      if (wasStick) scrollToBottom();
+      refreshJump();
+    });
   }
 
   const NOTIFY_LABELS = { dot: '小红点', silent: '静默' };
@@ -2323,6 +2337,7 @@
     if (imgEl) {
       imgEl.addEventListener('load', () => {
         if (stick) scrollToBottom();
+        refreshJump();
       });
     }
 
@@ -2330,9 +2345,8 @@
       if (me || stick) {
         stick = true;
         scrollToBottom();
-      } else {
-        showJump();
       }
+      refreshJump();
       if (!me) {
         const away = document.hidden || !document.hasFocus();
         if (away) {
@@ -2363,7 +2377,12 @@
     stick = true;
     unread = 0;
     updateTitle();
-    requestAnimationFrame(scrollToBottom);
+    scrollToBottom();
+    refreshJump();
+    requestAnimationFrame(() => {
+      scrollToBottom();
+      refreshJump();
+    });
   }
 
   function renderPresence(list) {
@@ -2843,10 +2862,7 @@
     fileInput.value = '';
   });
 
-  messagesEl.addEventListener('scroll', () => {
-    stick = isNearBottom();
-    if (stick) jumpEl.classList.add('hidden');
-  });
+  messagesEl.addEventListener('scroll', refreshJump);
 
   jumpEl.addEventListener('click', () => {
     stick = true;
@@ -2959,6 +2975,7 @@
 
   window.addEventListener('resize', () => {
     if (stick) scrollToBottom();
+    refreshJump();
   });
 
   document.addEventListener('paste', (e) => {
