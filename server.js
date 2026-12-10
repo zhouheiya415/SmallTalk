@@ -116,12 +116,41 @@ function notFound(res) {
   res.end('404 Not Found');
 }
 
+// 违禁昵称（不区分大小写，自动忽略首尾空格和不可见字符）
+const FORBIDDEN_NAMES = ['frankie'];
+const NICKNAME_REJECTED = '该昵称不可用，请换一个';
+
+function normalizeName(value) {
+  return String(value || '')
+    .normalize('NFKC')
+    .replace(/[\u200b-\u200f\ufeff]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function isForbiddenName(value) {
+  return FORBIDDEN_NAMES.includes(normalizeName(value));
+}
+
 function cleanUserName(value) {
   const s = String(value || '')
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .trim()
     .replace(/\s+/g, ' ');
   return [...s].slice(0, 20).join('') || '匿名';
+}
+
+// 显示用的名字：历史数据或伪造请求里的违禁名统一显示为匿名
+function safeDisplayName(value) {
+  const name = cleanUserName(value);
+  return isForbiddenName(name) ? '匿名' : name;
+}
+
+function withDisplayName(msg) {
+  const copy = { ...msg, name: safeDisplayName(msg.name) };
+  if (copy.replyTo) copy.replyTo = { ...copy.replyTo, name: safeDisplayName(copy.replyTo.name) };
+  return copy;
 }
 
 function cleanFileName(value) {
@@ -304,7 +333,7 @@ function addMessage(msg) {
     }
   }
   persist();
-  broadcast('message', msg);
+  broadcast('message', withDisplayName(msg));
 }
 
 /* ---------------- 路由处理 ---------------- */
@@ -355,7 +384,11 @@ async function handleLogin(req, res) {
 }
 
 function handleEvents(req, res, url) {
-  const name = cleanUserName(url.searchParams.get('user'));
+  const rawName = url.searchParams.get('user');
+  if (isForbiddenName(rawName)) {
+    return json(res, 403, { error: NICKNAME_REJECTED });
+  }
+  const name = cleanUserName(rawName);
   const cid = String(url.searchParams.get('cid') || '').slice(0, 64) || crypto.randomUUID();
 
   res.writeHead(200, {
@@ -368,7 +401,7 @@ function handleEvents(req, res, url) {
   res.write('retry: 2000\n\n');
 
   res.smalltalk = { name, cid };
-  sseWrite(res, 'history', db.messages);
+  sseWrite(res, 'history', db.messages.map(withDisplayName));
   clients.add(res);
   broadcastPresence();
 
@@ -391,13 +424,14 @@ function quoteOf(target) {
   else text = '[文件] ' + (target.fileName || '');
   return {
     id: target.id,
-    name: cleanUserName(target.name),
+    name: safeDisplayName(target.name),
     text: [...String(text)].slice(0, 200).join(''),
   };
 }
 
 async function handleSend(req, res) {
   const data = await readJson(req, 64 * 1024);
+  if (isForbiddenName(data.user)) return json(res, 403, { error: NICKNAME_REJECTED });
   const name = cleanUserName(data.user);
   const cid = String(data.cid || '').slice(0, 64);
   const text = String(data.text || '').trim();
@@ -413,7 +447,7 @@ async function handleSend(req, res) {
     } else if (rawReply.text) {
       replyTo = {
         id: replyId,
-        name: cleanUserName(rawReply.name),
+        name: safeDisplayName(rawReply.name),
         text: [...String(rawReply.text)].slice(0, 200).join(''),
       };
     }
@@ -462,11 +496,12 @@ async function handleRecall(req, res) {
   }
 
   persist();
-  broadcast('recall', { id, cid: msg.cid, name: cleanUserName(msg.name) });
+  broadcast('recall', { id, cid: msg.cid, name: safeDisplayName(msg.name) });
   json(res, 200, { ok: true });
 }
 
 async function handleUpload(req, res, url) {
+  if (isForbiddenName(url.searchParams.get('user'))) return json(res, 403, { error: NICKNAME_REJECTED });
   const name = cleanUserName(url.searchParams.get('user'));
   const cid = String(url.searchParams.get('cid') || '').slice(0, 64);
   const original = cleanFileName(url.searchParams.get('name')) || 'file';

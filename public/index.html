@@ -1689,6 +1689,8 @@
 
   const MAX_FILE = 1024 * 1024 * 1024;
   const NAME_KEY = 'smalltalk.name';
+  // 违禁昵称，与 server.js 的 FORBIDDEN_NAMES 保持一致
+  const FORBIDDEN_NAMES = ['frankie'];
   const WORK_KEY = 'smalltalk.workmode';
   const NOTIFY_MODE_KEY = 'smalltalk.notifyMode';
   // 与 Edge「新建标签页」一致的窗口 + 三个点图标
@@ -1742,6 +1744,10 @@
   try {
     name = localStorage.getItem(NAME_KEY) || '';
   } catch {}
+  if (name && !nameAllowed(name)) {
+    name = '';
+    try { localStorage.removeItem(NAME_KEY); } catch {}
+  }
 
   let replyTarget = null;
 
@@ -2968,6 +2974,16 @@
     }, 50);
   }
 
+  function nameAllowed(v) {
+    const key = String(v || '')
+      .normalize('NFKC')
+      .replace(/[\u200b-\u200f\ufeff]/g, '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+    return !FORBIDDEN_NAMES.includes(key);
+  }
+
   function submitName() {
     const v = nameInput.value.trim().replace(/\s+/g, ' ');
     if (!v) {
@@ -2978,6 +2994,12 @@
     if ([...v].length > 20) {
       nameErr.textContent = workMode ? '用户名最多 20 个字符' : '名字最多 20 个字符';
       nameInput.focus();
+      return;
+    }
+    if (!nameAllowed(v)) {
+      nameErr.textContent = '该昵称不可用，请换一个';
+      nameInput.focus();
+      nameInput.select();
       return;
     }
     name = v;
