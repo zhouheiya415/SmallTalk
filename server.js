@@ -385,7 +385,8 @@ function handleEvents(req, res, url) {
 
 function quoteOf(target) {
   let text = '';
-  if (target.type === 'text') text = target.text || '';
+  if (target.recalled) text = '消息已撤回';
+  else if (target.type === 'text') text = target.text || '';
   else if (target.type === 'image') text = '[图片] ' + (target.fileName || '');
   else text = '[文件] ' + (target.fileName || '');
   return {
@@ -429,6 +430,40 @@ async function handleSend(req, res) {
   };
   addMessage(msg);
   json(res, 200, { ok: true, id: msg.id });
+}
+
+async function handleRecall(req, res) {
+  const data = await readJson(req, 4 * 1024);
+  const id = String(data.id || '').slice(0, 64);
+  const cid = String(data.cid || '').slice(0, 64);
+  const msg = db.messages.find((m) => m.id === id);
+  if (!msg) return json(res, 404, { error: '消息不存在或已被清理' });
+  if (!cid || msg.cid !== cid) return json(res, 403, { error: '只能撤回自己的消息' });
+  if (msg.recalled) return json(res, 200, { ok: true });
+
+  const fileId = msg.fileId;
+  msg.recalled = true;
+  msg.recalledAt = Date.now();
+  delete msg.text;
+  delete msg.fileId;
+  delete msg.fileName;
+  delete msg.fileSize;
+  delete msg.mime;
+  delete msg.preview;
+
+  // 引用里保存的原文也一并清掉
+  for (const m of db.messages) {
+    if (m.replyTo && m.replyTo.id === id) m.replyTo.text = '消息已撤回';
+  }
+
+  if (fileId && !db.messages.some((m) => m.fileId === fileId)) {
+    delete db.files[fileId];
+    if (!MEMORY_ONLY) fsp.unlink(path.join(UPLOAD_DIR, fileId)).catch(() => {});
+  }
+
+  persist();
+  broadcast('recall', { id, cid: msg.cid, name: cleanUserName(msg.name) });
+  json(res, 200, { ok: true });
 }
 
 async function handleUpload(req, res, url) {
@@ -575,6 +610,9 @@ async function handle(req, res) {
   }
   if (req.method === 'POST' && pathname === '/upload') {
     return handleUpload(req, res, url);
+  }
+  if (req.method === 'POST' && pathname === '/recall') {
+    return handleRecall(req, res);
   }
   if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/file/')) {
     let id;

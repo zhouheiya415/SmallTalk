@@ -1222,9 +1222,37 @@
     transition: opacity .15s;
     z-index: 2;
   }
-  .msg.me .reply-btn { right: auto; left: 4px; }
+  .msg.me .reply-btn { right: auto; left: -28px; }
   .msg:hover .reply-btn, .reply-btn:focus-visible { opacity: .9; }
   @media (hover: none) { .reply-btn { opacity: .55; } }
+
+  .recall-btn {
+    position: absolute;
+    top: 18px;
+    right: 32px;
+    width: 24px; height: 24px;
+    display: grid; place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .15s;
+    z-index: 2;
+  }
+  .msg.me .recall-btn { right: auto; left: -56px; }
+  .msg:hover .recall-btn, .recall-btn:focus-visible { opacity: .9; }
+  @media (hover: none) { .recall-btn { opacity: .55; } }
+
+  .recalled {
+    padding: 2px 0;
+    color: var(--muted);
+    font-size: 13px;
+    font-style: italic;
+  }
 
   .quote {
     max-width: 100%;
@@ -1297,6 +1325,20 @@
     z-index: 2;
   }
   body.work .reply-btn:hover { color: #c9d1d9; border-color: #484f58; }
+  body.work .recall-btn {
+    top: 50%; right: 28px; left: auto;
+    transform: translateY(-50%);
+    width: 22px; height: 22px;
+    border-radius: 4px;
+    background: #161b22;
+    border-color: #30363d;
+    color: #6e7681;
+    font-size: 12px;
+  }
+  body.work .recall-btn:hover { color: #c9d1d9; border-color: #484f58; }
+  body.work .msg .reply-btn { left: auto; right: 2px; }
+  body.work .msg .recall-btn { left: auto; right: 28px; }
+  body.work .recalled { color: #6e7681; font-style: normal; }
   body.work .quote {
     display: flex;
     grid-column: 2;
@@ -2142,6 +2184,7 @@
 
   function quoteSnippet(m) {
     if (!m) return '';
+    if (m.recalled) return '消息已撤回';
     if (m.type === 'text') return String(m.text || '');
     if (m.type === 'image') return '[图片] ' + (m.fileName || '');
     return '[文件] ' + (m.fileName || '');
@@ -2180,6 +2223,56 @@
     setTimeout(() => el.classList.remove('flash'), 1200);
   }
 
+  async function recallMessage(m) {
+    if (!m || !m.id) return;
+    try {
+      const res = await fetch('/recall', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: m.id, cid }),
+      });
+      if (res.status === 401) {
+        showAuthGate();
+        throw new Error('登录已过期，请重新输入密码');
+      }
+      if (!res.ok) {
+        let msg = '撤回失败';
+        try { msg = (await res.json()).error || msg; } catch {}
+        throw new Error(msg);
+      }
+    } catch (err) {
+      toast(err.message || '撤回失败，请检查连接');
+    }
+  }
+
+  function applyRecall(id) {
+    const el = [...messagesEl.querySelectorAll('.msg')].find((node) => node.dataset.id === id);
+    if (el) {
+      el.dataset.recalled = '1';
+      const body = el.querySelector('.body');
+      if (body) {
+        for (const node of body.querySelectorAll('.bubble, .file-card, .quote, .reply-btn, .recall-btn')) node.remove();
+        const nameEl = body.querySelector('.name');
+        const isMine = el.classList.contains('me');
+        const note = document.createElement('div');
+        note.className = 'recalled';
+        note.textContent = isMine
+          ? '你撤回了一条消息'
+          : (nameEl ? nameEl.textContent : '匿名') + ' 撤回了一条消息';
+        body.appendChild(note);
+      }
+    }
+    for (const q of messagesEl.querySelectorAll('.quote')) {
+      if (q.dataset.targetId !== id) continue;
+      const t = q.querySelector('.quote-text');
+      if (t) t.textContent = '消息已撤回';
+    }
+    if (replyTarget && replyTarget.id === id) {
+      clearReply();
+      toast('引用的消息已被撤回');
+    }
+  }
+
   function appendQuote(body, quote) {
     if (!quote || !quote.id) return;
     const el = document.createElement('div');
@@ -2195,6 +2288,7 @@
     textEl.textContent = quote.text || '';
     el.appendChild(nameEl);
     el.appendChild(textEl);
+    el.dataset.targetId = quote.id;
     const jump = () => scrollToMessage(quote.id);
     el.addEventListener('click', jump);
     el.addEventListener('keydown', (e) => {
@@ -2341,44 +2435,65 @@
     meta.appendChild(tm);
     body.appendChild(meta);
 
-    if (m.replyTo) appendQuote(body, m.replyTo);
+    if (m.replyTo && !m.recalled) appendQuote(body, m.replyTo);
 
     let imgEl = null;
 
-    if (m.type === 'text') {
-      const bubble = document.createElement('div');
-      bubble.className = 'bubble';
-      appendRichText(bubble, m.text);
-      body.appendChild(bubble);
-    } else if (m.type === 'image' && m.preview) {
-      const bubble = document.createElement('div');
-      bubble.className = 'bubble image';
-      imgEl = document.createElement('img');
-      imgEl.className = 'chat-img';
-      imgEl.src = '/file/' + encodeURIComponent(m.fileId);
-      imgEl.alt = m.fileName || '图片';
-      const label = document.createElement('span');
-      label.className = 'img-label';
-      label.textContent = '[图片] ' + (m.fileName || '图片');
-      bubble.appendChild(label);
-      bubble.appendChild(imgEl);
-      bubble.addEventListener('click', () => openLightbox(imgEl.src));
-      body.appendChild(bubble);
+    if (m.recalled) {
+      const note = document.createElement('div');
+      note.className = 'recalled';
+      note.textContent = me ? '你撤回了一条消息' : (m.name || '匿名') + ' 撤回了一条消息';
+      body.appendChild(note);
     } else {
-      body.appendChild(createFileCard(m));
-    }
+      if (m.type === 'text') {
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble';
+        appendRichText(bubble, m.text);
+        body.appendChild(bubble);
+      } else if (m.type === 'image' && m.preview) {
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble image';
+        imgEl = document.createElement('img');
+        imgEl.className = 'chat-img';
+        imgEl.src = '/file/' + encodeURIComponent(m.fileId);
+        imgEl.alt = m.fileName || '图片';
+        const label = document.createElement('span');
+        label.className = 'img-label';
+        label.textContent = '[图片] ' + (m.fileName || '图片');
+        bubble.appendChild(label);
+        bubble.appendChild(imgEl);
+        bubble.addEventListener('click', () => openLightbox(imgEl.src));
+        body.appendChild(bubble);
+      } else {
+        body.appendChild(createFileCard(m));
+      }
 
-    const replyBtn = document.createElement('button');
-    replyBtn.type = 'button';
-    replyBtn.className = 'reply-btn';
-    replyBtn.title = '回复';
-    replyBtn.setAttribute('aria-label', '回复这条消息');
-    replyBtn.textContent = '↩';
-    replyBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      startReply(m);
-    });
-    body.appendChild(replyBtn);
+      const replyBtn = document.createElement('button');
+      replyBtn.type = 'button';
+      replyBtn.className = 'reply-btn';
+      replyBtn.title = '回复';
+      replyBtn.setAttribute('aria-label', '回复这条消息');
+      replyBtn.textContent = '↩';
+      replyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startReply(m);
+      });
+      body.appendChild(replyBtn);
+
+      if (me) {
+        const recallBtn = document.createElement('button');
+        recallBtn.type = 'button';
+        recallBtn.className = 'recall-btn';
+        recallBtn.title = '撤回';
+        recallBtn.setAttribute('aria-label', '撤回这条消息');
+        recallBtn.textContent = '↺';
+        recallBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          recallMessage(m);
+        });
+        body.appendChild(recallBtn);
+      }
+    }
 
     wrap.appendChild(body);
     messagesEl.appendChild(wrap);
@@ -2492,6 +2607,9 @@
     });
     es.addEventListener('message', (e) => {
       try { appendMessage(JSON.parse(e.data), false); } catch {}
+    });
+    es.addEventListener('recall', (e) => {
+      try { applyRecall(JSON.parse(e.data).id); } catch {}
     });
     es.addEventListener('presence', (e) => {
       try { renderPresence(JSON.parse(e.data)); } catch {}
