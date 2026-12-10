@@ -117,7 +117,7 @@ function notFound(res) {
 }
 
 // 违禁昵称（不区分大小写，自动忽略首尾空格和不可见字符）
-const FORBIDDEN_NAMES = ['frankie'];
+const FORBIDDEN_NAMES = ['frankie', 'shaw'];
 const NICKNAME_REJECTED = '该昵称不可用，请换一个';
 
 function normalizeName(value) {
