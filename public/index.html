@@ -1284,18 +1284,54 @@
   .mention { color: var(--accent); font-weight: 600; }
   .msg.me .bubble .mention { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
 
-  body.work .reply-btn,
-  body.work .quote,
-  body.work #mentionBtn,
-  body.work .mention-menu { display: none; }
+  body.work .msg { position: relative; }
+  body.work .reply-btn {
+    top: 50%; right: 2px; left: auto;
+    transform: translateY(-50%);
+    width: 22px; height: 22px;
+    border-radius: 4px;
+    background: #161b22;
+    border-color: #30363d;
+    color: #6e7681;
+    font-size: 12px;
+    z-index: 2;
+  }
+  body.work .reply-btn:hover { color: #c9d1d9; border-color: #484f58; }
+  body.work .quote {
+    display: flex;
+    grid-column: 2;
+    flex-direction: row;
+    gap: 6px;
+    margin: 0 0 2px;
+    padding: 0 0 0 8px;
+    background: transparent;
+    border-left: 2px solid #30363d;
+    border-radius: 0;
+    color: #6e7681;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  body.work .msg.me .quote { background: transparent; }
+  body.work .quote:hover { filter: none; color: #c9d1d9; }
+  body.work .quote-name { color: #58a6ff; font-weight: 400; }
   body.work .reply-bar {
+    max-width: none;
+    margin: 0 0 4px;
     background: #0d1117;
     border-left-color: #3fb950;
     border-radius: 0;
     color: #6e7681;
   }
   body.work .reply-bar-text b { color: #3fb950; }
+  body.work .mention-menu {
+    border-radius: 4px;
+    background: #0d1117;
+    border-color: #30363d;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  }
+  body.work .mention-menu button { border-radius: 3px; }
   body.work .mention { color: #79c0ff; font-weight: 400; }
+  body.work .msg.me .bubble .mention { color: #79c0ff; text-decoration: none; }
 
   .notify-menu {
     position: fixed;
@@ -2179,7 +2215,6 @@
   }
 
   function openMentionMenu(query) {
-    if (workMode) return;
     const q = String(query || '').toLowerCase();
     const all = onlineNames();
     const names = all.filter((n) => n.toLowerCase().includes(q));
@@ -2227,10 +2262,6 @@
   }
 
   function updateMentionTrigger() {
-    if (workMode) {
-      hideMentionMenu();
-      return;
-    }
     const pos = input.selectionStart ?? 0;
     const before = input.value.slice(0, pos);
     const m = before.match(/(?:^|\s)@([^\s@]*)$/);
@@ -2855,7 +2886,6 @@
   });
 
   mentionBtn.addEventListener('click', () => {
-    if (workMode) return;
     if (mentionMenu.classList.contains('hidden')) openMentionMenu('');
     else hideMentionMenu();
   });
