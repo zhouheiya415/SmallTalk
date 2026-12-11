@@ -130,7 +130,7 @@
   .bubble a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .bubble.image { padding: 3px; background: var(--panel); border-color: var(--line); }
   .msg.me .bubble.image { background: var(--panel); }
-  .chat-img { display: block; max-width: min(340px, 62vw); max-height: 340px; border-radius: 11px; cursor: zoom-in; }
+  .chat-img { display: block; max-width: min(180px, 46vw); max-height: 180px; border-radius: 9px; cursor: zoom-in; }
 
   .file-card {
     display: flex; align-items: center; gap: 10px;
@@ -365,7 +365,6 @@
 
   /* 仅工作模式使用的元素 */
   .term-prompt { display: none; }
-  .img-label { display: none; }
   .msg.me .name { display: none; }
 
   /* ===== 工作模式：终端日志 ===== */
@@ -437,6 +436,7 @@
     border-radius: 4px;
   }
   body.work .msg:hover { background: #0b141c; }
+  body.work .msg:has(.bubble.image) { align-items: start; }
   body.work .msg.me { flex-direction: initial; }
   body.work .avatar,
   body.work .msg.grouped .avatar { display: none !important; }
@@ -487,8 +487,7 @@
   body.work .bubble a { color: #58a6ff; text-decoration: none; }
   body.work .bubble a:hover { text-decoration: underline; }
   body.work .bubble.image { background: none; border: 0; padding: 0; }
-  body.work .bubble.image .chat-img { display: none; }
-  body.work .bubble.image .img-label { display: inline; color: #58a6ff; cursor: zoom-in; }
+  body.work .bubble.image .chat-img { border-radius: 3px; }
   body.work .file-card {
     grid-column: 2;
     display: inline;
@@ -2587,10 +2586,7 @@
         imgEl.className = 'chat-img';
         imgEl.src = '/file/' + encodeURIComponent(m.fileId);
         imgEl.alt = m.fileName || '图片';
-        const label = document.createElement('span');
-        label.className = 'img-label';
-        label.textContent = '[图片] ' + (m.fileName || '图片');
-        bubble.appendChild(label);
+        imgEl.title = '点击预览大图';
         bubble.appendChild(imgEl);
         bubble.addEventListener('click', () => openLightbox(imgEl.src));
         body.appendChild(bubble);
