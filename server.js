@@ -153,13 +153,43 @@ function withDisplayName(msg) {
   return copy;
 }
 
-// 对外下发时把已读者 cid 列表换成人数，避免暴露别人的身份
-function publicMessage(msg) {
+// 每条消息记录「谁读了」：cid + 当时显示的名字
+function readerEntry(cid, name) {
+  return { cid, name: safeDisplayName(name) };
+}
+
+// 老数据里 readers 可能只是 cid 字符串，用他最近一条消息的名字补上
+function nameForCid(cid) {
+  for (let i = db.messages.length - 1; i >= 0; i--) {
+    const m = db.messages[i];
+    if (m.cid === cid && m.name) return safeDisplayName(m.name);
+  }
+  return '匿名';
+}
+
+function normalizeReader(reader) {
+  if (typeof reader === 'string') return { cid: reader, name: nameForCid(reader) };
+  if (reader && reader.cid) return { cid: reader.cid, name: safeDisplayName(reader.name || nameForCid(reader.cid)) };
+  return null;
+}
+
+function messageReaders(msg) {
+  if (!Array.isArray(msg.readers)) return [];
+  return msg.readers
+    .map(normalizeReader)
+    .filter((reader) => reader && reader.cid && reader.cid !== msg.cid);
+}
+
+// 发送者本人看自己的消息时，才下发具体已读名单；其他人只拿到人数
+function publicMessage(msg, viewerCid) {
   const copy = withDisplayName(msg);
-  const readers = Array.isArray(msg.readers) ? msg.readers : [];
-  copy.readBy = readers.filter((reader) => reader !== msg.cid).length;
-  copy.trackRead = Array.isArray(msg.readers);
   delete copy.readers;
+  const readers = messageReaders(msg);
+  copy.readBy = readers.length;
+  copy.trackRead = Array.isArray(msg.readers);
+  if (viewerCid && viewerCid === msg.cid) {
+    copy.readers = readers.map((reader) => ({ name: reader.name }));
+  }
   return copy;
 }
 
@@ -318,6 +348,19 @@ function broadcast(event, data) {
   }
 }
 
+// 按接收人分别序列化：只有消息作者能拿到已读名单
+function broadcastFor(event, items, toData) {
+  for (const res of clients) {
+    const cid = res.smalltalk && res.smalltalk.cid;
+    const payload = 'event: ' + event + '\ndata: ' + JSON.stringify(toData(cid)) + '\n\n';
+    try {
+      res.write(payload);
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
 function onlineList() {
   const map = new Map();
   for (const res of clients) {
@@ -343,7 +386,7 @@ function addMessage(msg) {
     }
   }
   persist();
-  broadcast('message', publicMessage(msg));
+  broadcastFor('message', msg, (cid) => publicMessage(msg, cid));
 }
 
 /* ---------------- 路由处理 ---------------- */
@@ -411,7 +454,7 @@ function handleEvents(req, res, url) {
   res.write('retry: 2000\n\n');
 
   res.smalltalk = { name, cid };
-  sseWrite(res, 'history', db.messages.map(publicMessage));
+  sseWrite(res, 'history', db.messages.map((m) => publicMessage(m, cid)));
   clients.add(res);
   broadcastPresence();
 
@@ -480,6 +523,7 @@ async function handleSend(req, res) {
 async function handleRead(req, res) {
   const data = await readJson(req, 8 * 1024);
   const cid = String(data.cid || '').slice(0, 64);
+  const readerName = safeDisplayName(data.user);
   const ids = Array.isArray(data.ids) ? data.ids.slice(0, 200).map((id) => String(id).slice(0, 64)) : [];
   if (!cid || !ids.length) return json(res, 200, { ok: true, updated: 0 });
 
@@ -488,14 +532,26 @@ async function handleRead(req, res) {
     const msg = db.messages.find((m) => m.id === id);
     if (!msg || msg.cid === cid) continue;
     if (!Array.isArray(msg.readers)) msg.readers = [];
-    if (msg.readers.includes(cid)) continue;
-    msg.readers.push(cid);
-    updated.push({ id: msg.id, readBy: msg.readers.filter((reader) => reader !== msg.cid).length });
+    const exists = msg.readers.some((reader) => {
+      const r = normalizeReader(reader);
+      return r && r.cid === cid;
+    });
+    if (exists) continue;
+    msg.readers.push(readerEntry(cid, readerName));
+    updated.push(msg);
   }
 
   if (updated.length) {
     persist();
-    broadcast('read', updated);
+    broadcastFor('read', updated, (viewerCid) =>
+      updated.map((msg) => ({
+        id: msg.id,
+        readBy: messageReaders(msg).length,
+        ...(viewerCid && viewerCid === msg.cid
+          ? { readers: messageReaders(msg).map((reader) => ({ name: reader.name })) }
+          : {}),
+      }))
+    );
   }
   json(res, 200, { ok: true, updated: updated.length });
 }

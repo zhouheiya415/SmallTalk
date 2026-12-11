@@ -1922,8 +1922,7 @@
     renderPresence(lastPresence);
     for (const el of messagesEl.querySelectorAll('.msg .receipt')) {
       const count = Number(el.dataset.count || 0);
-      el.textContent = receiptLabel(count);
-      el.classList.toggle('read', count > 0);
+      applyReceipt(el, count);
     }
     if (save !== false) {
       try { localStorage.setItem(WORK_KEY, workMode ? '1' : '0'); } catch {}
@@ -2262,14 +2261,30 @@
     return workMode ? '已读 ' + count : '已读 ' + count + ' 人';
   }
 
-  function updateReceipt(id, count) {
+  function updateReceipt(id, count, readers) {
     const el = [...messagesEl.querySelectorAll('.msg')].find((node) => node.dataset.id === id);
     if (!el) return;
     const receipt = el.querySelector('.receipt');
     if (!receipt) return;
     receipt.dataset.count = String(count);
-    receipt.textContent = receiptLabel(count);
-    receipt.classList.toggle('read', count > 0);
+    if (Array.isArray(readers)) receipt.dataset.readers = JSON.stringify(readers);
+    applyReceipt(receipt, count);
+  }
+
+  function applyReceipt(el, count) {
+    let names = [];
+    try { names = JSON.parse(el.dataset.readers || '[]'); } catch {}
+    const list = names.map((r) => (typeof r === 'string' ? r : r.name)).filter(Boolean);
+    if (count <= 0) {
+      el.textContent = '未读';
+      el.classList.remove('read');
+      return;
+    }
+    let text = receiptLabel(count);
+    if (list.length) text += '：' + list.join('、');
+    el.textContent = text;
+    el.title = list.length ? '已读：' + list.join('、') : receiptLabel(count);
+    el.classList.add('read');
   }
 
   function buildReceipt(m) {
@@ -2277,8 +2292,8 @@
     el.className = 'receipt';
     const count = m.readBy || 0;
     el.dataset.count = String(count);
-    if (count > 0) el.classList.add('read');
-    el.textContent = receiptLabel(count);
+    if (Array.isArray(m.readers)) el.dataset.readers = JSON.stringify(m.readers);
+    applyReceipt(el, count);
     return el;
   }
 
@@ -2323,7 +2338,7 @@
       const res = await fetch('/read', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cid, ids }),
+        body: JSON.stringify({ cid, user: name, ids }),
       });
       if (res.status === 401) {
         showAuthGate();
@@ -2735,7 +2750,7 @@
     es.addEventListener('read', (e) => {
       try {
         const list = JSON.parse(e.data);
-        for (const item of list) updateReceipt(item.id, item.readBy || 0);
+        for (const item of list) updateReceipt(item.id, item.readBy || 0, item.readers);
       } catch {}
     });
     es.onopen = () => setConn('on');
