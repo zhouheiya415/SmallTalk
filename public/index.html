@@ -1254,6 +1254,15 @@
     font-style: italic;
   }
 
+  .receipt {
+    margin-top: 3px;
+    padding: 0 2px;
+    font-size: 11px;
+    color: var(--muted);
+    user-select: none;
+  }
+  .receipt.read { color: var(--accent); }
+
   .quote {
     max-width: 100%;
     margin: 0 0 4px;
@@ -1339,6 +1348,14 @@
   body.work .msg .reply-btn { left: auto; right: 2px; }
   body.work .msg .recall-btn { left: auto; right: 28px; }
   body.work .recalled { color: #6e7681; font-style: normal; }
+  body.work .receipt {
+    grid-column: 2;
+    margin: 0;
+    padding: 0 0 2px;
+    font-size: 11px;
+    color: #4d5866;
+  }
+  body.work .receipt.read { color: #3fb950; }
   body.work .quote {
     display: flex;
     grid-column: 2;
@@ -1753,6 +1770,10 @@
 
   let es = null;
   let seen = new Set();
+  const readMarked = new Set();
+  const pendingRead = new Set();
+  let readTimer = 0;
+  let readRetry = 0;
   let emptyEl = null;
   let lastOwner = null;
   let lastTs = 0;
@@ -1899,6 +1920,11 @@
     enterBtn.textContent = workMode ? '登录' : '继续';
     if (emptyEl) emptyEl.textContent = emptyMessage();
     renderPresence(lastPresence);
+    for (const el of messagesEl.querySelectorAll('.msg .receipt')) {
+      const count = Number(el.dataset.count || 0);
+      el.textContent = receiptLabel(count);
+      el.classList.toggle('read', count > 0);
+    }
     if (save !== false) {
       try { localStorage.setItem(WORK_KEY, workMode ? '1' : '0'); } catch {}
     }
@@ -2229,6 +2255,87 @@
     setTimeout(() => el.classList.remove('flash'), 1200);
   }
 
+  /* ---------------- 已读 ---------------- */
+
+  function receiptLabel(count) {
+    if (count <= 0) return '未读';
+    return workMode ? '已读 ' + count : '已读 ' + count + ' 人';
+  }
+
+  function updateReceipt(id, count) {
+    const el = [...messagesEl.querySelectorAll('.msg')].find((node) => node.dataset.id === id);
+    if (!el) return;
+    const receipt = el.querySelector('.receipt');
+    if (!receipt) return;
+    receipt.dataset.count = String(count);
+    receipt.textContent = receiptLabel(count);
+    receipt.classList.toggle('read', count > 0);
+  }
+
+  function buildReceipt(m) {
+    const el = document.createElement('div');
+    el.className = 'receipt';
+    const count = m.readBy || 0;
+    el.dataset.count = String(count);
+    if (count > 0) el.classList.add('read');
+    el.textContent = receiptLabel(count);
+    return el;
+  }
+
+  // 把当前可见的、别人发的消息批量标记为已读
+  function queueReadCheck() {
+    if (readRetry) return;
+    readRetry = setTimeout(() => {
+      readRetry = 0;
+      markVisibleRead();
+    }, 250);
+  }
+
+  function markVisibleRead() {
+    if (document.hidden || coverOpen) return;
+    const box = messagesEl.getBoundingClientRect();
+    const ids = [];
+    for (const el of messagesEl.querySelectorAll('.msg:not(.me)')) {
+      if (el.dataset.recalled === '1') continue;
+      const id = el.dataset.id;
+      if (!id || readMarked.has(id)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom < box.top + 8 || r.top > box.bottom - 8) continue;
+      readMarked.add(id);
+      ids.push(id);
+    }
+    if (!ids.length) return;
+    for (const id of ids) pendingRead.add(id);
+    scheduleReadFlush();
+  }
+
+  function scheduleReadFlush() {
+    if (readTimer) return;
+    readTimer = setTimeout(flushRead, 400);
+  }
+
+  async function flushRead() {
+    readTimer = 0;
+    if (!pendingRead.size) return;
+    const ids = [...pendingRead].slice(0, 200);
+    for (const id of ids) pendingRead.delete(id);
+    try {
+      const res = await fetch('/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cid, ids }),
+      });
+      if (res.status === 401) {
+        showAuthGate();
+        return;
+      }
+      if (!res.ok) throw new Error('read failed');
+    } catch {
+      for (const id of ids) readMarked.delete(id);
+    }
+    if (pendingRead.size) scheduleReadFlush();
+  }
+
   async function recallMessage(m) {
     if (!m || !m.id) return;
     try {
@@ -2257,7 +2364,7 @@
       el.dataset.recalled = '1';
       const body = el.querySelector('.body');
       if (body) {
-        for (const node of body.querySelectorAll('.bubble, .file-card, .quote, .reply-btn, .recall-btn')) node.remove();
+        for (const node of body.querySelectorAll('.bubble, .file-card, .quote, .reply-btn, .recall-btn, .receipt')) node.remove();
         const nameEl = body.querySelector('.name');
         const isMine = el.classList.contains('me');
         const note = document.createElement('div');
@@ -2446,6 +2553,7 @@
     let imgEl = null;
 
     if (m.recalled) {
+      wrap.dataset.recalled = '1';
       const note = document.createElement('div');
       note.className = 'recalled';
       note.textContent = me ? '你撤回了一条消息' : (m.name || '匿名') + ' 撤回了一条消息';
@@ -2501,6 +2609,8 @@
       }
     }
 
+    if (me && !m.recalled && m.trackRead !== false) body.appendChild(buildReceipt(m));
+
     wrap.appendChild(body);
     messagesEl.appendChild(wrap);
 
@@ -2526,6 +2636,7 @@
         }
       }
     }
+    queueReadCheck();
   }
 
   function renderHistory(list) {
@@ -2552,6 +2663,7 @@
     requestAnimationFrame(() => {
       scrollToBottom();
       refreshJump();
+      markVisibleRead();
     });
   }
 
@@ -2619,6 +2731,12 @@
     });
     es.addEventListener('presence', (e) => {
       try { renderPresence(JSON.parse(e.data)); } catch {}
+    });
+    es.addEventListener('read', (e) => {
+      try {
+        const list = JSON.parse(e.data);
+        for (const item of list) updateReceipt(item.id, item.readBy || 0);
+      } catch {}
     });
     es.onopen = () => setConn('on');
     es.onerror = () => {
@@ -2765,6 +2883,8 @@
     messagesEl.innerHTML = '';
     emptyEl = null;
     seen = new Set();
+    readMarked.clear();
+    pendingRead.clear();
     lastOwner = null;
     lastTs = 0;
     lastPresence = [];
@@ -3050,12 +3170,16 @@
     fileInput.value = '';
   });
 
-  messagesEl.addEventListener('scroll', refreshJump);
+  messagesEl.addEventListener('scroll', () => {
+    refreshJump();
+    queueReadCheck();
+  });
 
   jumpEl.addEventListener('click', () => {
     stick = true;
     jumpEl.classList.add('hidden');
     scrollToBottom();
+    queueReadCheck();
   });
 
   lightbox.addEventListener('click', closeLightbox);
@@ -3149,6 +3273,7 @@
       updateTitle();
       updateIcons();
       if (stick) scrollToBottom();
+      markVisibleRead();
     }
   });
 
@@ -3159,6 +3284,7 @@
       updateTitle();
       updateIcons();
     }
+    markVisibleRead();
   });
 
   window.addEventListener('resize', () => {

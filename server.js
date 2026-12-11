@@ -153,6 +153,16 @@ function withDisplayName(msg) {
   return copy;
 }
 
+// 对外下发时把已读者 cid 列表换成人数，避免暴露别人的身份
+function publicMessage(msg) {
+  const copy = withDisplayName(msg);
+  const readers = Array.isArray(msg.readers) ? msg.readers : [];
+  copy.readBy = readers.filter((reader) => reader !== msg.cid).length;
+  copy.trackRead = Array.isArray(msg.readers);
+  delete copy.readers;
+  return copy;
+}
+
 function cleanFileName(value) {
   const s = String(value || '')
     .replace(/[\u0000-\u001f\u007f]/g, '')
@@ -333,7 +343,7 @@ function addMessage(msg) {
     }
   }
   persist();
-  broadcast('message', withDisplayName(msg));
+  broadcast('message', publicMessage(msg));
 }
 
 /* ---------------- 路由处理 ---------------- */
@@ -401,7 +411,7 @@ function handleEvents(req, res, url) {
   res.write('retry: 2000\n\n');
 
   res.smalltalk = { name, cid };
-  sseWrite(res, 'history', db.messages.map(withDisplayName));
+  sseWrite(res, 'history', db.messages.map(publicMessage));
   clients.add(res);
   broadcastPresence();
 
@@ -460,10 +470,34 @@ async function handleSend(req, res) {
     cid,
     text: [...text].slice(0, MAX_TEXT).join(''),
     ts: Date.now(),
+    readers: [],
     ...(replyTo ? { replyTo } : {}),
   };
   addMessage(msg);
   json(res, 200, { ok: true, id: msg.id });
+}
+
+async function handleRead(req, res) {
+  const data = await readJson(req, 8 * 1024);
+  const cid = String(data.cid || '').slice(0, 64);
+  const ids = Array.isArray(data.ids) ? data.ids.slice(0, 200).map((id) => String(id).slice(0, 64)) : [];
+  if (!cid || !ids.length) return json(res, 200, { ok: true, updated: 0 });
+
+  const updated = [];
+  for (const id of ids) {
+    const msg = db.messages.find((m) => m.id === id);
+    if (!msg || msg.cid === cid) continue;
+    if (!Array.isArray(msg.readers)) msg.readers = [];
+    if (msg.readers.includes(cid)) continue;
+    msg.readers.push(cid);
+    updated.push({ id: msg.id, readBy: msg.readers.filter((reader) => reader !== msg.cid).length });
+  }
+
+  if (updated.length) {
+    persist();
+    broadcast('read', updated);
+  }
+  json(res, 200, { ok: true, updated: updated.length });
 }
 
 async function handleRecall(req, res) {
@@ -574,6 +608,7 @@ async function handleUpload(req, res, url) {
     mime,
     preview,
     ts: Date.now(),
+    readers: [],
   };
   addMessage(msg);
   json(res, 200, { ok: true, id: msg.id });
@@ -648,6 +683,9 @@ async function handle(req, res) {
   }
   if (req.method === 'POST' && pathname === '/recall') {
     return handleRecall(req, res);
+  }
+  if (req.method === 'POST' && pathname === '/read') {
+    return handleRead(req, res);
   }
   if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/file/')) {
     let id;
