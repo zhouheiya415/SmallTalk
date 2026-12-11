@@ -374,6 +374,17 @@ function broadcastPresence() {
   broadcast('presence', onlineList());
 }
 
+// 同一个 cid 可能同时开着多个标签页，以最近一次连接上报的名字为准
+function currentNameForCid(cid, fallback) {
+  if (!cid) return fallback;
+  let latest = '';
+  for (const res of clients) {
+    const session = res.smalltalk;
+    if (session && session.cid === cid && session.name) latest = session.name;
+  }
+  return latest || fallback;
+}
+
 // 同一个名字只允许当前在线的一个 cid 使用；本人重连/改名不受影响
 function nameTakenByOther(value, cid) {
   const key = normalizeName(value);
@@ -514,9 +525,10 @@ function quoteOf(target) {
 
 async function handleSend(req, res) {
   const data = await readJson(req, 64 * 1024);
-  if (isForbiddenName(data.user)) return json(res, 403, { error: NICKNAME_REJECTED });
-  const name = cleanUserName(data.user);
   const cid = String(data.cid || '').slice(0, 64);
+  const rawUser = currentNameForCid(cid, data.user);
+  if (isForbiddenName(rawUser)) return json(res, 403, { error: NICKNAME_REJECTED });
+  const name = cleanUserName(rawUser);
   if (nameTakenByOther(name, cid)) return json(res, 409, { error: NAME_TAKEN });
   const text = String(data.text || '').trim();
   if (!text) return json(res, 400, { error: '消息不能为空' });
@@ -622,9 +634,10 @@ async function handleRecall(req, res) {
 }
 
 async function handleUpload(req, res, url) {
-  if (isForbiddenName(url.searchParams.get('user'))) return json(res, 403, { error: NICKNAME_REJECTED });
-  const name = cleanUserName(url.searchParams.get('user'));
   const cid = String(url.searchParams.get('cid') || '').slice(0, 64);
+  const rawUser = currentNameForCid(cid, url.searchParams.get('user'));
+  if (isForbiddenName(rawUser)) return json(res, 403, { error: NICKNAME_REJECTED });
+  const name = cleanUserName(rawUser);
   if (nameTakenByOther(name, cid)) return json(res, 409, { error: NAME_TAKEN });
   const original = cleanFileName(url.searchParams.get('name')) || 'file';
   let mime = String(url.searchParams.get('type') || '').toLowerCase();

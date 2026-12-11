@@ -3383,6 +3383,16 @@
     refreshJump();
   });
 
+  // 同一浏览器的多个标签页共用 localStorage，改名的标签页通知其他标签页同步
+  window.addEventListener('storage', (e) => {
+    if (e.key !== NAME_KEY) return;
+    const next = e.newValue || '';
+    if (!next || next === name) return;
+    name = next;
+    if (started) connect();
+    else if (name) startApp();
+  });
+
   document.addEventListener('paste', (e) => {
     if (coverOpen || !e.clipboardData) return;
     const files = e.clipboardData.files;
