@@ -1781,6 +1781,7 @@
   let unread = 0;
   let started = false;
   let authCheckTimer = 0;
+  let nameCheckTimer = 0;
   const uploadQueue = [];
   let uploading = false;
   let toastTimer = 0;
@@ -2757,6 +2758,7 @@
     es.onerror = () => {
       setConn('off');
       scheduleAuthCheck();
+      scheduleNameCheck();
     };
   }
 
@@ -2969,6 +2971,33 @@
     }, 1200);
   }
 
+  // SSE 被 409 拒绝时 EventSource 只会一直重连，这里主动查一次名字是否被占用
+  function scheduleNameCheck() {
+    if (nameCheckTimer) return;
+    nameCheckTimer = setTimeout(async () => {
+      nameCheckTimer = 0;
+      if (!name || started === false) return;
+      try {
+        const params = new URLSearchParams({ user: name, cid });
+        const res = await fetch('/check-name?' + params.toString(), { cache: 'no-store' });
+        if (res.status === 409) {
+          const taken = name;
+          name = '';
+          try { localStorage.removeItem(NAME_KEY); } catch {}
+          if (es) {
+            es.close();
+            es = null;
+          }
+          showNameDialog();
+          nameInput.value = taken;
+          nameInput.select();
+          nameErr.textContent = '该名字已有人使用，请换一个';
+          setConn('off');
+        }
+      } catch {}
+    }, 1500);
+  }
+
   async function boot() {
     let authRequired = false;
     try {
@@ -3119,7 +3148,41 @@
     return !FORBIDDEN_NAMES.includes(key);
   }
 
-  function submitName() {
+  function nameConflict(v) {
+    const key = String(v || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!key || key === '匿名') return false;
+    for (const p of lastPresence) {
+      if (!p || !p.name || p.cid === cid) continue;
+      const other = String(p.name).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+      if (other === key) return true;
+    }
+    return false;
+  }
+
+  async function checkNameRemotely(v) {
+    try {
+      const params = new URLSearchParams({ user: v, cid });
+      const res = await fetch('/check-name?' + params.toString(), { cache: 'no-store' });
+      if (res.status === 401) {
+        showAuthGate();
+        return false;
+      }
+      let data = {};
+      try { data = await res.json(); } catch {}
+      if (!res.ok) {
+        nameErr.textContent = data.error || '该名字不可用，请换一个';
+        nameInput.focus();
+        nameInput.select();
+        return false;
+      }
+      return true;
+    } catch {
+      nameErr.textContent = '连接失败，请重试';
+      return false;
+    }
+  }
+
+  async function submitName() {
     const v = nameInput.value.trim().replace(/\s+/g, ' ');
     if (!v) {
       nameErr.textContent = workMode ? '请输入用户名' : '请输入名字';
@@ -3136,6 +3199,19 @@
       nameInput.focus();
       nameInput.select();
       return;
+    }
+    if (nameConflict(v)) {
+      nameErr.textContent = '该名字已有人使用，请换一个';
+      nameInput.focus();
+      nameInput.select();
+      return;
+    }
+    enterBtn.disabled = true;
+    try {
+      const ok = await checkNameRemotely(v);
+      if (!ok) return;
+    } finally {
+      enterBtn.disabled = false;
     }
     name = v;
     try { localStorage.setItem(NAME_KEY, name); } catch {}

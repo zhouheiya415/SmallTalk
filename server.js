@@ -119,6 +119,7 @@ function notFound(res) {
 // 违禁昵称（不区分大小写，自动忽略首尾空格和不可见字符）
 const FORBIDDEN_NAMES = ['frankie', 'shaw'];
 const NICKNAME_REJECTED = '该昵称不可用，请换一个';
+const NAME_TAKEN = '该名字已有人使用，请换一个';
 
 function normalizeName(value) {
   return String(value || '')
@@ -373,6 +374,19 @@ function broadcastPresence() {
   broadcast('presence', onlineList());
 }
 
+// 同一个名字只允许当前在线的一个 cid 使用；本人重连/改名不受影响
+function nameTakenByOther(value, cid) {
+  const key = normalizeName(value);
+  if (!key || key === '匿名') return false;
+  for (const res of clients) {
+    const session = res.smalltalk;
+    if (!session || !session.cid) continue;
+    if (cid && session.cid === cid) continue;
+    if (normalizeName(session.name) === key) return true;
+  }
+  return false;
+}
+
 function addMessage(msg) {
   db.messages.push(msg);
   if (db.messages.length > HISTORY_LIMIT) {
@@ -436,6 +450,19 @@ async function handleLogin(req, res) {
   });
 }
 
+function handleCheckName(req, res, url) {
+  const rawName = url.searchParams.get('user');
+  if (isForbiddenName(rawName)) {
+    return json(res, 403, { ok: false, error: NICKNAME_REJECTED });
+  }
+  const name = cleanUserName(rawName);
+  const cid = String(url.searchParams.get('cid') || '').slice(0, 64);
+  if (nameTakenByOther(name, cid)) {
+    return json(res, 409, { ok: false, error: NAME_TAKEN });
+  }
+  json(res, 200, { ok: true });
+}
+
 function handleEvents(req, res, url) {
   const rawName = url.searchParams.get('user');
   if (isForbiddenName(rawName)) {
@@ -443,6 +470,9 @@ function handleEvents(req, res, url) {
   }
   const name = cleanUserName(rawName);
   const cid = String(url.searchParams.get('cid') || '').slice(0, 64) || crypto.randomUUID();
+  if (nameTakenByOther(name, cid)) {
+    return json(res, 409, { error: NAME_TAKEN });
+  }
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
@@ -487,6 +517,7 @@ async function handleSend(req, res) {
   if (isForbiddenName(data.user)) return json(res, 403, { error: NICKNAME_REJECTED });
   const name = cleanUserName(data.user);
   const cid = String(data.cid || '').slice(0, 64);
+  if (nameTakenByOther(name, cid)) return json(res, 409, { error: NAME_TAKEN });
   const text = String(data.text || '').trim();
   if (!text) return json(res, 400, { error: '消息不能为空' });
 
@@ -594,6 +625,7 @@ async function handleUpload(req, res, url) {
   if (isForbiddenName(url.searchParams.get('user'))) return json(res, 403, { error: NICKNAME_REJECTED });
   const name = cleanUserName(url.searchParams.get('user'));
   const cid = String(url.searchParams.get('cid') || '').slice(0, 64);
+  if (nameTakenByOther(name, cid)) return json(res, 409, { error: NAME_TAKEN });
   const original = cleanFileName(url.searchParams.get('name')) || 'file';
   let mime = String(url.searchParams.get('type') || '').toLowerCase();
   if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) mime = 'application/octet-stream';
@@ -730,6 +762,9 @@ async function handle(req, res) {
   }
   if (req.method === 'GET' && pathname === '/events') {
     return handleEvents(req, res, url);
+  }
+  if (req.method === 'GET' && pathname === '/check-name') {
+    return handleCheckName(req, res, url);
   }
   if (req.method === 'POST' && pathname === '/send') {
     return handleSend(req, res);
