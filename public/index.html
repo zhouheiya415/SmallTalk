@@ -128,9 +128,10 @@
   .msg.grouped .bubble { border-top-left-radius: 8px; }
   .msg.me.grouped .bubble { border-top-right-radius: 8px; }
   .bubble a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-  .bubble.image { padding: 3px; background: var(--panel); border-color: var(--line); }
-  .msg.me .bubble.image { background: var(--panel); }
-  .chat-img { display: block; max-width: min(180px, 46vw); max-height: 180px; border-radius: 9px; cursor: zoom-in; }
+  .bubble.image { padding: 0; background: none; border: 0; }
+  .msg.me .bubble.image { background: none; }
+  .img-label { display: inline; color: var(--accent); cursor: zoom-in; text-decoration: underline; text-underline-offset: 2px; }
+  .img-label:hover { filter: brightness(.9); }
 
   .file-card {
     display: flex; align-items: center; gap: 10px;
@@ -436,7 +437,6 @@
     border-radius: 4px;
   }
   body.work .msg:hover { background: #0b141c; }
-  body.work .msg:has(.bubble.image) { align-items: start; }
   body.work .msg.me { flex-direction: initial; }
   body.work .avatar,
   body.work .msg.grouped .avatar { display: none !important; }
@@ -487,7 +487,8 @@
   body.work .bubble a { color: #58a6ff; text-decoration: none; }
   body.work .bubble a:hover { text-decoration: underline; }
   body.work .bubble.image { background: none; border: 0; padding: 0; }
-  body.work .bubble.image .chat-img { border-radius: 3px; }
+  body.work .img-label { color: #58a6ff; text-decoration: none; }
+  body.work .img-label:hover { text-decoration: underline; }
   body.work .file-card {
     grid-column: 2;
     display: inline;
@@ -2565,8 +2566,6 @@
 
     if (m.replyTo && !m.recalled) appendQuote(body, m.replyTo);
 
-    let imgEl = null;
-
     if (m.recalled) {
       wrap.dataset.recalled = '1';
       const note = document.createElement('div');
@@ -2582,13 +2581,13 @@
       } else if (m.type === 'image' && m.preview) {
         const bubble = document.createElement('div');
         bubble.className = 'bubble image';
-        imgEl = document.createElement('img');
-        imgEl.className = 'chat-img';
-        imgEl.src = '/file/' + encodeURIComponent(m.fileId);
-        imgEl.alt = m.fileName || '图片';
-        imgEl.title = '点击预览大图';
-        bubble.appendChild(imgEl);
-        bubble.addEventListener('click', () => openLightbox(imgEl.src));
+        const label = document.createElement('span');
+        label.className = 'img-label';
+        label.textContent = '[图片] ' + (m.fileName || '图片');
+        label.title = '点击预览大图';
+        const src = '/file/' + encodeURIComponent(m.fileId);
+        label.addEventListener('click', () => openLightbox(src));
+        bubble.appendChild(label);
         body.appendChild(bubble);
       } else {
         body.appendChild(createFileCard(m));
@@ -2625,13 +2624,6 @@
 
     wrap.appendChild(body);
     messagesEl.appendChild(wrap);
-
-    if (imgEl) {
-      imgEl.addEventListener('load', () => {
-        if (stick) scrollToBottom();
-        refreshJump();
-      });
-    }
 
     if (!fromHistory) {
       if (me || stick) {
